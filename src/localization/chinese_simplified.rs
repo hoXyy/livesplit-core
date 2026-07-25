@@ -92,6 +92,32 @@ pub const fn resolve(text: Text) -> &'static str {
             display::Text::ShowAllWindows => "显示所有窗口",
             display::Text::ZoomToggle => "切换缩放",
         },
+        Text::ComponentResetChance
+        | Text::ComponentSuccessChance
+        | Text::ComponentRunsEnded
+        | Text::ResetChanceShort
+        | Text::SuccessChanceShort
+        | Text::RunsEndedShort
+        | Text::ResetChanceBackground
+        | Text::ResetChanceBackgroundDescription
+        | Text::ResetChanceMode
+        | Text::ResetChanceModeDescription
+        | Text::ResetChanceAccuracy
+        | Text::ResetChanceAccuracyDescription
+        | Text::ResetChanceTrailingZeroes
+        | Text::ResetChanceTrailingZeroesDescription
+        | Text::ResetChanceBasis
+        | Text::ResetChanceBasisDescription
+        | Text::ResetChanceRecentRuns
+        | Text::ResetChanceRecentRunsDescription
+        | Text::ResetChanceRecentSplitAttempts
+        | Text::ResetChanceRecentSplitAttemptsDescription
+        | Text::ResetChanceDisplayTwoRows
+        | Text::ResetChanceDisplayTwoRowsDescription
+        | Text::ResetChanceLabelColor
+        | Text::ResetChanceLabelColorDescription
+        | Text::ResetChanceValueColor
+        | Text::ResetChanceValueColorDescription => super::english::resolve(text),
         #[cfg(feature = "std")]
         Text::StartSplit => "开始 / 分段",
         #[cfg(feature = "std")]

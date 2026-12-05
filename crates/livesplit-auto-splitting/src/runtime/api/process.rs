@@ -18,7 +18,11 @@ pub fn bind<T: Timer>(linker: &mut Linker<Context<T>>) -> Result<(), CreationErr
                 let (memory, context) = memory_and_context(&mut caller);
                 let process_name = get_str(memory, ptr, len)?;
                 Ok(
-                    if let Ok(p) = Process::with_name(process_name, &mut context.process_list) {
+                    if let Ok(p) = Process::with_name(
+                        process_name,
+                        &mut context.process_list,
+                        &*context.memory_reader,
+                    ) {
                         context.timer.log_runtime(
                             format_args!(
                                 "Attached to a new process: {}",
@@ -42,7 +46,11 @@ pub fn bind<T: Timer>(linker: &mut Linker<Context<T>>) -> Result<(), CreationErr
                 let (_, context) = memory_and_context(&mut caller);
                 Ok(
                     if let Ok(pid) = pid.try_into()
-                        && let Ok(p) = Process::with_pid(pid, &mut context.process_list)
+                        && let Ok(p) = Process::with_pid(
+                            pid,
+                            &mut context.process_list,
+                            &*context.memory_reader,
+                        )
                     {
                         context.timer.log_runtime(
                             format_args!(

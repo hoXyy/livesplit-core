@@ -1,7 +1,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::{
-    process::Process,
+    process::{
+        Process,
+        memory::{MemoryReader, NativeMemoryReader},
+    },
     settings,
     timer::{LogLevel, Timer},
 };
@@ -115,6 +118,7 @@ pub struct Context<T> {
     timer: T,
     memory: Option<Memory>,
     process_list: ProcessList,
+    memory_reader: Arc<dyn MemoryReader>,
     wasi: WasiP1Ctx,
     stderr: StdErr,
 }
@@ -135,7 +139,7 @@ pub struct ProcessList {
 }
 
 impl ProcessList {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             system: System::new_with_specifics(
                 RefreshKind::nothing().with_processes(multiple_processes()),
@@ -222,6 +226,10 @@ pub struct Config {
     /// occurs more details are printed in the backtrace. By default this is
     /// `true` if the feature `enhanced-backtrace` is enabled.
     pub backtrace_details: bool,
+    /// Reads the memory of the processes that auto splitters attach to. By
+    /// default this is a [`NativeMemoryReader`], which reads the memory
+    /// directly from the current process.
+    pub memory_reader: Arc<dyn MemoryReader>,
 }
 
 impl Default for Config {
@@ -230,6 +238,7 @@ impl Default for Config {
             debug_info: cfg!(feature = "debugger-support"),
             optimize: true,
             backtrace_details: cfg!(feature = "enhanced-backtrace"),
+            memory_reader: Arc::new(NativeMemoryReader),
         }
     }
 }
@@ -350,11 +359,13 @@ impl SharedData {
 /// module to control a timer.
 pub struct Runtime {
     engine: Engine,
+    memory_reader: Arc<dyn MemoryReader>,
 }
 
 /// A compiled auto splitter that can be instantiated.
 pub struct CompiledAutoSplitter {
     module: Module,
+    memory_reader: Arc<dyn MemoryReader>,
 }
 
 impl Runtime {
@@ -381,7 +392,10 @@ impl Runtime {
         let engine = Engine::new(&engine_config)
             .map_err(|source| CreationError::EngineCreation { source })?;
 
-        Ok(Self { engine })
+        Ok(Self {
+            engine,
+            memory_reader: config.memory_reader,
+        })
     }
 
     /// Compiles the given auto splitter that is provided as a WebAssembly
@@ -390,6 +404,7 @@ impl Runtime {
         Ok(CompiledAutoSplitter {
             module: Module::from_binary(&self.engine, module)
                 .map_err(|source| CreationError::ModuleLoading { source })?,
+            memory_reader: self.memory_reader.clone(),
         })
     }
 }
@@ -429,6 +444,7 @@ impl CompiledAutoSplitter {
                 timer,
                 memory: None,
                 process_list: ProcessList::new(),
+                memory_reader: self.memory_reader.clone(),
                 wasi,
                 stderr,
             },

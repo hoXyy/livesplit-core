@@ -5,10 +5,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use proc_maps::{MapRange, Pid};
-use read_process_memory::{CopyAddress, ProcessHandle};
-
 use crate::{runtime::ProcessList, wasi_path};
+use proc_maps::{MapRange, Pid};
+
+pub mod memory;
+
+use memory::{MemoryReader, ProcessMemory};
 
 cfg_select! {
     any(target_os = "linux", test) => {
@@ -74,7 +76,7 @@ pub type Address = u64;
 
 /// A process that an auto splitter is attached to.
 pub struct Process {
-    handle: ProcessHandle,
+    memory: Box<dyn ProcessMemory>,
     pid: Pid,
     memory_ranges: Vec<MapRange>,
     next_memory_range_check: Instant,
@@ -92,7 +94,11 @@ impl std::fmt::Debug for Process {
 }
 
 impl Process {
-    pub(super) fn with_name(name: &str, process_list: &mut ProcessList) -> Result<Self, OpenError> {
+    pub(super) fn with_name(
+        name: &str,
+        process_list: &mut ProcessList,
+        memory_reader: &dyn MemoryReader,
+    ) -> Result<Self, OpenError> {
         process_list.refresh();
         let processes = process_list.processes_by_name(name);
 
@@ -109,13 +115,13 @@ impl Process {
 
         let pid = process.pid().as_u32() as Pid;
 
-        let handle = pid
-            .try_into()
+        let memory = memory_reader
+            .open(pid as u32)
             .map_err(|source| OpenError::InvalidHandle { source })?;
 
         let now = Instant::now();
         Ok(Process {
-            handle,
+            memory,
             pid,
             memory_ranges: Vec::new(),
             next_memory_range_check: now,
@@ -124,7 +130,11 @@ impl Process {
         })
     }
 
-    pub(super) fn with_pid(pid: u32, process_list: &mut ProcessList) -> Result<Self, OpenError> {
+    pub(super) fn with_pid(
+        pid: u32,
+        process_list: &mut ProcessList,
+        memory_reader: &dyn MemoryReader,
+    ) -> Result<Self, OpenError> {
         process_list.refresh();
         let process = process_list
             .get(sysinfo::Pid::from_u32(pid))
@@ -134,13 +144,13 @@ impl Process {
 
         let pid_out = pid as Pid;
 
-        let handle = pid_out
-            .try_into()
+        let memory = memory_reader
+            .open(pid)
             .map_err(|source| OpenError::InvalidHandle { source })?;
 
         let now = Instant::now();
         Ok(Process {
-            handle,
+            memory,
             pid: pid_out,
             memory_ranges: Vec::new(),
             next_memory_range_check: now,
@@ -202,7 +212,7 @@ impl Process {
     }
 
     pub(super) fn read_mem(&self, address: Address, buf: &mut [u8]) -> io::Result<()> {
-        self.handle.copy_address(address as usize, buf)
+        self.memory.read(address, buf)
     }
 
     pub(super) fn get_memory_range_count(&mut self) -> Result<usize, ModuleError> {
@@ -280,5 +290,47 @@ impl Process {
             self.next_memory_range_check = now + Duration::from_secs(1);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    /// Pretends every process contains the byte `0xAB` everywhere, and
+    /// remembers which process ids were opened.
+    #[derive(Default)]
+    struct FakeReader {
+        opened: Mutex<Vec<u32>>,
+    }
+
+    struct FakeMemory;
+
+    impl MemoryReader for FakeReader {
+        fn open(&self, pid: u32) -> io::Result<Box<dyn ProcessMemory>> {
+            self.opened.lock().unwrap().push(pid);
+            Ok(Box::new(FakeMemory))
+        }
+    }
+
+    impl ProcessMemory for FakeMemory {
+        fn read(&self, _: Address, buf: &mut [u8]) -> io::Result<()> {
+            buf.fill(0xAB);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn process_reads_through_the_given_reader() {
+        let reader = FakeReader::default();
+        let pid = std::process::id();
+        let process = Process::with_pid(pid, &mut ProcessList::new(), &reader).unwrap();
+        assert_eq!(*reader.opened.lock().unwrap(), [pid]);
+
+        let mut buf = [0; 4];
+        process.read_mem(0x1000, &mut buf).unwrap();
+        assert_eq!(buf, [0xAB; 4]);
     }
 }

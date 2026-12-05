@@ -594,7 +594,10 @@ pub mod settings;
 mod timer;
 pub mod wasi_path;
 
-pub use process::Process;
+pub use process::{
+    Process,
+    memory::{MemoryReader, NativeMemoryReader, ProcessMemory},
+};
 pub use runtime::{
     AutoSplitter, CompiledAutoSplitter, Config, CreationError, ExecutionGuard, InterruptHandle,
     Runtime,
@@ -608,6 +611,7 @@ const _: () = {
     assert_send_sync::<Process>();
     assert_send_sync::<Runtime>();
     assert_send_sync::<CompiledAutoSplitter>();
+    assert_send_sync::<NativeMemoryReader>();
     #[expect(dead_code)] // Not actually dead, as we use it for the assertion inside.
     const fn with_timer<T: Send + Sync + Timer>() {
         assert_send_sync::<AutoSplitter<T>>();

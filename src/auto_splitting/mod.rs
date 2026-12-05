@@ -593,7 +593,9 @@ use arc_swap::ArcSwapOption;
 use livesplit_auto_splitting::{
     AutoSplitter, Config, CreationError, LogLevel, Timer as AutoSplitTimer, TimerState,
 };
-pub use livesplit_auto_splitting::{settings, wasi_path};
+pub use livesplit_auto_splitting::{
+    MemoryReader, NativeMemoryReader, ProcessMemory, settings, wasi_path,
+};
 use std::{
     fmt, fs, io,
     path::{Path, PathBuf},
@@ -712,6 +714,18 @@ impl<T: event::CommandSink + TimerQuery + Send + Sync + 'static> Runtime<T> {
     /// Starts the runtime. Doesn't actually load an auto splitter until
     /// [`load`][Runtime::load] is called.
     pub fn new() -> Self {
+        Self::with_memory_reader(std::sync::Arc::new(NativeMemoryReader))
+    }
+
+    /// Starts the runtime, reading the memory of the processes that auto
+    /// splitters attach to through the given [`MemoryReader`]. This allows
+    /// doing the reads somewhere else, such as in a separate process that has
+    /// the permissions to read other processes' memory. Doesn't actually load
+    /// an auto splitter until [`load`][Runtime::load] is called.
+    pub fn with_memory_reader(memory_reader: std::sync::Arc<dyn MemoryReader>) -> Self {
+        let mut config = Config::default();
+        config.memory_reader = memory_reader;
+
         let (changed_sender, changed_receiver) = mpsc::channel();
         let shared_state = Arc::new(SharedState {
             auto_splitter: ArcSwapOption::from(None),
@@ -743,7 +757,7 @@ impl<T: event::CommandSink + TimerQuery + Send + Sync + 'static> Runtime<T> {
             shared_state,
             changed_sender,
             // TODO: unwrap?
-            runtime: livesplit_auto_splitting::Runtime::new(Config::default()).unwrap(),
+            runtime: livesplit_auto_splitting::Runtime::new(config).unwrap(),
             loaded_path: ArcSwapOption::from(None),
             timer: ArcSwapOption::from(None),
         }
